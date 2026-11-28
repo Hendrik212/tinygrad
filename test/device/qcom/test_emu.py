@@ -126,8 +126,9 @@ class TestQCOMEmu(unittest.TestCase):
     from test.mockgpu.qcom.qcomdriver import EmulatorError
     linear, externs = ((Tensor.empty(4) + 1).contiguous() * 2).linear_with_externs()
     linear = compile_linear(linear)
-    binary = next(u for u in linear.toposort(enter_calls=True) if u.op is Ops.BINARY)
-    lib = binary.arg.replace((mesa.OPC_END << 55).to_bytes(8, "little"), (mesa.OPC_KILL << 55).to_bytes(8, "little"), 1)
+    end, kill = (mesa.OPC_END << 55).to_bytes(8, "little"), (mesa.OPC_KILL << 55).to_bytes(8, "little")
+    binary, i = next((u, i) for u in linear.toposort(enter_calls=True) if u.op is Ops.BINARY for i in range(0, len(u.arg), 8) if u.arg[i:i+8] == end)
+    lib = binary.arg[:i] + kill + binary.arg[i+8:]
     with self.assertRaisesRegex(EmulatorError, "OPC_KILL is not emulated"):
       run_linear(link_linear(linear.substitute({binary: binary.replace(arg=lib)}, enter_calls=True), list(externs)), {}, externs)
       Device[Device.DEFAULT].synchronize()
